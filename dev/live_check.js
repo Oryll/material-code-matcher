@@ -102,7 +102,11 @@ const ok = (n, c, extra) => { if (c) { pass++; console.log('  \u2713 ' + n); } e
         codes: document.getElementById('n-codes').textContent,
         unused: document.getElementById('n-unused').textContent,
         scan: document.getElementById('n-scan').textContent,
-        pct: document.getElementById('rpct').textContent
+        pct: document.getElementById('rpct').textContent,
+        hasSort: !!document.getElementById('opt-sort'),
+        sortOn: document.getElementById('opt-sort') && document.getElementById('opt-sort').checked,
+        cap: document.getElementById('seg-cap').textContent,
+        firstCode: document.querySelector('#tbl-body tr td:nth-child(2)').textContent
       };
     })()`);
     ok('命中行 338', res && res.rows === '338', res && res.rows);
@@ -110,7 +114,10 @@ const ok = (n, c, extra) => { if (c) { pass++; console.log('  \u2713 ' + n); } e
     ok('清单里没出现的 17', res && res.unused === '17', res && res.unused);
     ok('扫描行数 600', res && res.scan === '600', res && res.scan);
     ok('命中率 88%', res && /88%/.test(res.pct), res && res.pct);
-
+    ok('有「按清单顺序排列」开关', !!(res && res.hasSort));
+    ok('排序开关默认勾上', !!(res && res.sortOn));
+    ok('说明提到清单顺序', !!(res && /清单里料号出现的顺序/.test(res.cap)), res && res.cap);
+    ok('首行料号是清单里的第一个', res && res.firstCode === 'A-1001', res && res.firstCode);
     console.log('\n— 导出 —');
     const saved = await evalx(`(async function(){
       document.getElementById('export').click();
