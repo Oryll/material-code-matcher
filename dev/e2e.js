@@ -28,6 +28,8 @@ const table = CORE.tableFromAOA(aoaIn, { header: true, dateCols });
 const truth = CORE.runMatch({ codes, table, opts: OPTS, outMode: 'hit' });
 const truthAll = CORE.runMatch({ codes, table, opts: OPTS, outMode: 'all' });
 const truthMiss = CORE.runMatch({ codes, table, opts: OPTS, outMode: 'miss' });
+const truthSorted = CORE.runMatch({ codes, table, opts: OPTS, outMode: 'hit', sortByList: true });
+const truthAllSorted = CORE.runMatch({ codes, table, opts: OPTS, outMode: 'all', sortByList: true });
 
 /* 「其他表」只有两行：['其他'] 是标题，['A-001'] 是唯一数据行。
    A-001 在小清单里 → 表头会被判定为 true，数据行应为 1。这里不写死，
@@ -263,6 +265,69 @@ function pickMode(cdp, mode) {
   // 大小写不同的 a-004 应该对上了
   ok('大小写已归一命中', tblText.includes('A-004'));
   await cdp.shot('03-结果.png');
+
+  console.log('\\n— 按清单顺序排列 —');
+  const sortBox = 'document.getElementById("opt-sort")';
+  ok('排序开关默认勾上', (await cdp.eval(sortBox + '.checked')) === true);
+  ok('说明里写了按清单顺序',
+    /清单里料号出现的顺序/.test(await cdp.eval('document.getElementById("seg-cap").textContent')),
+    await cdp.eval('document.getElementById("seg-cap").textContent'));
+
+  const readCodes = 'Array.from(document.querySelectorAll("#tbl-body tr")).map(function(t){return t.children[1].textContent;})';
+  const uiSorted = await cdp.eval(readCodes);
+  const wantSorted = truthSorted.rows.slice(0, 100).map(r => CORE.cellText(r.cells[0]));
+  ok('预览按清单顺序', JSON.stringify(uiSorted) === JSON.stringify(wantSorted), uiSorted.slice(0, 6));
+  ok('预览顺序与明细表原顺序不同',
+    JSON.stringify(uiSorted) !== JSON.stringify(truth.rows.slice(0, 100).map(r => CORE.cellText(r.cells[0]))));
+
+  // 关掉排序 → 回到明细表原顺序
+  await cdp.eval('(function(){var e=' + sortBox + ';e.checked=false;e.dispatchEvent(new Event("change",{bubbles:true}));})()');
+  await sleep(900);
+  const uiPlain = await cdp.eval(readCodes);
+  ok('关掉排序后回到明细表顺序',
+    JSON.stringify(uiPlain) === JSON.stringify(truth.rows.slice(0, 100).map(r => CORE.cellText(r.cells[0]))),
+    uiPlain.slice(0, 6));
+  ok('关掉排序后行数不变', uiPlain.length === uiSorted.length, uiPlain.length);
+  ok('关掉排序后说明不再提清单顺序',
+    !/清单里料号出现的顺序/.test(await cdp.eval('document.getElementById("seg-cap").textContent')),
+    await cdp.eval('document.getElementById("seg-cap").textContent'));
+
+  // 重新勾上，验证「全部行」模式下命中在前
+  await cdp.eval('(function(){var e=' + sortBox + ';e.checked=true;e.dispatchEvent(new Event("change",{bubbles:true}));})()');
+  await sleep(900);
+  await pickMode(cdp, 'all');
+  await sleep(900);
+  const uiAllSorted = await cdp.eval(readCodes);
+  ok('全部行模式：命中按清单顺序在前',
+    JSON.stringify(uiAllSorted) === JSON.stringify(truthAllSorted.rows.slice(0, 100).map(r => CORE.cellText(r.cells[0]))),
+    uiAllSorted.slice(0, 6));
+  ok('全部行模式：末尾是未命中的', uiAllSorted[uiAllSorted.length - 1] ===
+    CORE.cellText(truthAllSorted.rows[truthAllSorted.rows.length - 1].cells[0]));
+
+  // 排序后的导出：料号列必须跟清单走
+  await pickMode(cdp, 'hit');
+  await sleep(900);
+  await installFakePicker();
+  await cdp.eval('document.getElementById("export").click()');
+  let sortB64 = '';
+  for (let i = 0; i < 40; i++) {
+    await sleep(300);
+    sortB64 = await cdp.eval('window.__saved ? window.__saved.b64 : ""');
+    if (sortB64) break;
+  }
+  if (sortB64) {
+    const bk = XLSX.read(Buffer.from(sortB64, 'base64'), { type: 'buffer', cellDates: false, cellNF: true });
+    const rr = XLSX.utils.sheet_to_json(bk.Sheets[bk.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    ok('导出的行按清单顺序',
+      JSON.stringify(rr.slice(1).map(r => CORE.cellText(r[1]))) ===
+      JSON.stringify(truthSorted.rows.map(r => CORE.cellText(r.cells[0]))),
+      rr.slice(1, 5).map(r => CORE.cellText(r[1])));
+    const inf = XLSX.utils.sheet_to_json(bk.Sheets['比对说明'], { header: 1, raw: true, defval: '' });
+    const row = inf.filter(r => r[0] === '行顺序')[0];
+    ok('导出的说明写明行顺序', row && row[1] === '按清单里料号出现的先后', row && row[1]);
+  } else {
+    ok('排序后仍能导出', false);
+  }
 
   console.log('\n— 改设置：按钮不能消失 —');
   // 用户反馈：比对完换个方式，「开始比对」按钮就没了，点不到重新比对

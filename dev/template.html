@@ -204,6 +204,8 @@ a{color:inherit}
 .opt__text em{font-style:normal;font-size:11.5px;line-height:1.5;color:var(--fg-3)}
 .opt--row{align-items:center;padding:6px 0}
 .opt--row .opt__ui{margin-top:0}
+.opt--sort{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.opt--sort .opt__text b{font-size:13px}
 
 .seg{display:flex;gap:4px;margin:14px 0 0;padding:3px;background:rgba(6,12,10,.5);border:1px solid var(--line-soft);border-radius:9px}
 .seg label{
@@ -510,6 +512,12 @@ a{color:inherit}
           <label><input type="radio" name="outmode" value="miss"><span>未命中行</span></label>
         </div>
         <p class="seg-cap" id="seg-cap">只有料号对得上的行会写进结果表。</p>
+
+        <label class="opt opt--row opt--sort">
+          <input type="checkbox" id="opt-sort" checked>
+          <span class="opt__ui" aria-hidden="true"></span>
+          <span class="opt__text"><b>按清单顺序排列</b><em>明细表的行跟着 txt 的先后走</em></span>
+        </label>
 
         <div class="console__foot">
           <button class="cta" id="run" disabled type="button">

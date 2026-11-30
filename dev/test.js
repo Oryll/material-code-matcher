@@ -257,6 +257,48 @@ eq('未命中数', res4.unusedCount, 1);
   const unusedM0 = XLSX.utils.sheet_to_json(backM0.Sheets['未命中料号'], { header: 1, raw: true, defval: '' });
   eq('miss 零行导出仍有未命中料号', unusedM0.length, 2);
 
+  /* ---------- 12. 按清单顺序排列 ---------- */
+  // 明细表顺序：A-001, B002, Z999, C004, 1005；清单顺序故意打乱
+  const orderCodes = ['C004', 'A-001', '1005'];
+  const resOrd = CORE.runMatch({ codes: orderCodes, table: t3, opts: optAll, outMode: 'hit', sortByList: true });
+  eq('排序：结果按清单先后', resOrd.rows.map(r => CORE.cellText(r.cells[0])), ['C004', 'A-001', '1005']);
+  const resNoOrd = CORE.runMatch({ codes: orderCodes, table: t3, opts: optAll, outMode: 'hit' });
+  eq('不排序：保持明细表原顺序', resNoOrd.rows.map(r => CORE.cellText(r.cells[0])), ['A-001', 'C004', '1005']);
+  eq('排序不改行数', resOrd.rows.length, resNoOrd.rows.length);
+  eq('排序不改统计', [resOrd.hitRows, resOrd.hitCodeCount, resOrd.scanned], [resNoOrd.hitRows, resNoOrd.hitCodeCount, resNoOrd.scanned]);
+  eq('排序标记进结果', resOrd.sortByList, true);
+  eq('未勾选时标记为否', resNoOrd.sortByList, false);
+
+  // 同一料号出现多行：同类内部保持明细表原顺序
+  const aoaRep = [['物料编码', '备注'], ['B002', '第1次'], ['A-001', '第1次'], ['B002', '第2次'], ['A-001', '第2次']];
+  const tRep = CORE.tableFromAOA(aoaRep, { header: true });
+  const resRep = CORE.runMatch({ codes: ['B002', 'A-001'], table: tRep, opts: optAll, outMode: 'hit', sortByList: true });
+  eq('排序：同料号保持原次序', resRep.rows.map(r => CORE.cellText(r.cells[0]) + '/' + CORE.cellText(r.cells[1])),
+    ['B002/第1次', 'B002/第2次', 'A-001/第1次', 'A-001/第2次']);
+
+  // 全部行模式：命中的按清单顺序在前，没命中的在后
+  const resAllOrd = CORE.runMatch({ codes: orderCodes, table: t3, opts: optAll, outMode: 'all', sortByList: true });
+  eq('全部行排序：命中在前未命中在后', resAllOrd.rows.map(r => CORE.cellText(r.cells[0])),
+    ['C004', 'A-001', '1005', 'B002', 'Z999']);
+  eq('全部行排序后标记仍正确', resAllOrd.rows.map(r => !!r.hit), [true, true, true, false, false]);
+  eq('全部行排序不丢行', resAllOrd.rows.length, resAllOrd.scanned);
+
+  // 未命中行模式：全都不在清单里，顺序保持明细表原样
+  const resMissOrd = CORE.runMatch({ codes: orderCodes, table: t3, opts: optAll, outMode: 'miss', sortByList: true });
+  eq('未命中行排序不变', resMissOrd.rows.map(r => CORE.cellText(r.cells[0])), ['B002', 'Z999']);
+
+  // 排序后的导出行序
+  const bufOrd = await CORE.buildExport({ ExcelJS, XLSX }, {
+    table: t3, result: resOrd, opts: optAll, meta: { listName: 'a', tableName: 'b', sheetName: 'c' }
+  });
+  const backOrd = XLSX.read(new Uint8Array(bufOrd), { type: 'array', cellDates: false, cellNF: true });
+  const rowsOrd = XLSX.utils.sheet_to_json(backOrd.Sheets[backOrd.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  eq('导出按清单顺序', rowsOrd.slice(1).map(r => CORE.cellText(r[1])), ['C004', 'A-001', '1005']);
+  eq('导出序号连续', rowsOrd.slice(1).map(r => r[0]), [1, 2, 3]);
+  const infoOrd = XLSX.utils.sheet_to_json(backOrd.Sheets['比对说明'], { header: 1, raw: true, defval: '' });
+  const ordRow = infoOrd.filter(r => r[0] === '行顺序')[0];
+  eq('说明写明行顺序', ordRow && ordRow[1], '按清单里料号出现的先后');
+
   console.log('\n  ' + pass + ' 通过 / ' + fail + ' 失败');
   process.exit(fail ? 1 : 0);
 })();

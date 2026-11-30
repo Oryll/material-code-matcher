@@ -277,6 +277,7 @@
     var table = input.table;
     var opts = input.opts || {};
     var outMode = input.outMode || 'hit';
+    var sortByList = !!input.sortByList;
 
     var list = listStats(codes, opts);
     var hitSet = Object.create(null);
@@ -284,15 +285,39 @@
     var rows = [];
     var hitRows = 0, warnRows = 0;
 
+    /* 清单里每个料号第一次出现的位置，用来给结果排序 */
+    var order = null;
+    if (sortByList) {
+      order = Object.create(null);
+      var n = 0;
+      for (var q = 0; q < list.keys.length; q++) {
+        var kq = list.keys[q];
+        if (!kq || order[kq] !== undefined) continue;
+        order[kq] = n++;
+      }
+    }
+
     for (var i = 0; i < table.rows.length; i++) {
       var cells = table.rows[i];
       var key = normKey(cells[0], opts);
       var hit = !!(key && list.map[key]);
       if (hit) { hitRows++; hitSet[key] = 1; usedCount[key] = (usedCount[key] || 0) + 1; }
-      if (outMode === 'all') rows.push({ index: i, cells: cells, hit: hit });
-      else if (outMode === 'miss') { if (!hit) rows.push({ index: i, cells: cells, hit: hit }); }
-      else if (hit) rows.push({ index: i, cells: cells, hit: hit });
+      if (outMode === 'all') rows.push({ index: i, cells: cells, hit: hit, key: key });
+      else if (outMode === 'miss') { if (!hit) rows.push({ index: i, cells: cells, hit: hit, key: key }); }
+      else if (hit) rows.push({ index: i, cells: cells, hit: hit, key: key });
       if (!hit && cellText(cells[0]) === '') warnRows++;
+    }
+
+    /* 按清单顺序重排：清单里没有的（未命中行）排到最后，同类之间保持明细表原顺序。
+       用 index 当次序键，排序是稳定的，同一料号的多行不会被打乱。 */
+    if (order) {
+      rows = rows.map(function (r) {
+        var o = order[r.key];
+        return { r: r, o: o === undefined ? Infinity : o };
+      }).sort(function (a, b) {
+        if (a.o !== b.o) return a.o < b.o ? -1 : 1;
+        return a.r.index - b.r.index;
+      }).map(function (x) { return x.r; });
     }
 
     var hitCodes = [];
@@ -333,7 +358,8 @@
       unusedCount: unused.length,
       unusedRaw: unusedRaw,
       emptyCodeRows: warnRows,
-      outMode: outMode
+      outMode: outMode,
+      sortByList: !!sortByList
     };
   }
 
@@ -505,6 +531,7 @@
       ['忽略大小写', opts.ignoreCase ? '是' : '否'],
       ['忽略前导零', opts.ignoreZero ? '是' : '否'],
       ['忽略空格与分隔符', opts.ignoreSpace ? '是' : '否'],
+      ['行顺序', result.sortByList ? '按清单里料号出现的先后' : '按明细表原顺序'],
       ['输出范围', OUT_MODE_LABEL[result.outMode] || OUT_MODE_LABEL.hit]
     ];
     info.forEach(function (pair, i) {

@@ -66,6 +66,11 @@
     };
   }
 
+  /* 结果是否跟着 txt 清单的先后排序 */
+  function sortByList() {
+    return $('opt-sort').checked;
+  }
+
   function outMode() {
     var el = document.querySelector('input[name="outmode"]:checked');
     return el ? el.value : 'hit';
@@ -79,6 +84,13 @@
     hit: '只有料号对得上的行会写进结果表。',
     all: '每一行都会写进结果表，最后一列标注命中与否。',
     miss: '只列出料号对不上的行。日常核对差异用这个。'
+  };
+
+  /* 勾了「按清单顺序排列」时，各档的补充说明 */
+  var SORT_CAP = {
+    hit: '，行的先后跟着 txt 清单里料号出现的顺序走。',
+    all: '，命中的行按清单顺序排在前面、没命中的排在后面。',
+    miss: '。未命中行本来就不在清单里，顺序仍是明细表原顺序。'
   };
 
   /* ---------------- 文件读取 ---------------- */
@@ -295,7 +307,8 @@
             codes: state.list.codes,
             table: state.table.parsed,
             opts: readOpts(),
-            outMode: outMode()
+            outMode: outMode(),
+            sortByList: sortByList()
           });
           res.elapsed = Math.round(performance.now() - t0);
           state.result = res;
@@ -341,7 +354,9 @@
     $('rhead').classList.toggle('is-end', headAt > 82);
     $('rpct').textContent = pctText + '%';
     $('rcap').textContent = '清单 ' + fmtInt(res.uniqueCodes) + ' 个料号里有 ' +
-      fmtInt(res.hitCodeCount) + ' 个在明细表里出现过 · 用时 ' + res.elapsed + ' ms';
+      fmtInt(res.hitCodeCount) + ' 个在明细表里出现过' +
+      (res.sortByList && res.outMode !== 'miss' ? ' · 按清单顺序排' : '') +
+      ' · 用时 ' + res.elapsed + ' ms';
 
     renderNotice(res);
     renderPreview(res);
@@ -367,6 +382,9 @@
         parts.push('<b>比对完成。</b>明细表 ' + fmtInt(res.scanned) + ' 行原样写进结果，其中 ' +
           fmtInt(res.hitRows) + ' 行的料号在清单里，另外 ' + fmtInt(res.scanned - res.hitRows) +
           ' 行标了「否」。最后一列就是命中标记。');
+      }
+      if (res.sortByList) {
+        parts.push('<ul><li>行序按清单来：命中的排在前面、跟着 txt 的先后，没命中的排在最后</li></ul>');
       }
       n.className = 'notice notice--ok';
       n.hidden = false;
@@ -412,7 +430,12 @@
       var rest = res.scanned - res.hitRows;
       parts.push('<b>比对完成。</b>明细表 ' + fmtInt(res.scanned) + ' 行里有 ' + fmtInt(res.hitRows) +
         ' 行对上，另外 ' + fmtInt(rest) + ' 行没有命中，已经剔除。');
-      if (res.emptyCodeRows) parts.push('<ul><li>其中 ' + fmtInt(res.emptyCodeRows) + ' 行的第一列是空的</li></ul>');
+      if (res.sortByList) {
+        parts.push('<ul><li>行的先后跟着 txt 清单里料号出现的顺序走</li>' +
+          (res.emptyCodeRows ? '<li>其中 ' + fmtInt(res.emptyCodeRows) + ' 行的第一列是空的</li>' : '') + '</ul>');
+      } else if (res.emptyCodeRows) {
+        parts.push('<ul><li>其中 ' + fmtInt(res.emptyCodeRows) + ' 行的第一列是空的</li></ul>');
+      }
       n.className = 'notice notice--ok';
     }
     n.innerHTML = parts.join('');
@@ -651,19 +674,28 @@
     rebuildTable();
   });
 
-  ['opt-case', 'opt-zero', 'opt-space'].forEach(function (id) {
+  ['opt-case', 'opt-zero', 'opt-space', 'opt-sort'].forEach(function (id) {
     $(id).addEventListener('change', function () {
       if (state.list) renderList();
+      updateSegCap();
       refreshIfMatched();
     });
   });
 
   document.querySelectorAll('input[name="outmode"]').forEach(function (el) {
     el.addEventListener('change', function () {
-      $('seg-cap').textContent = SEG_CAP[outMode()] || SEG_CAP.hit;
+      updateSegCap();
       refreshIfMatched();
     });
   });
+
+  function updateSegCap() {
+    var m = outMode();
+    var base = SEG_CAP[m] || SEG_CAP.hit;
+    var extra = sortByList() ? (SORT_CAP[m] || '') : '';
+    if (extra && extra.charAt(0) === '，') base = base.replace(/。$/, '');
+    $('seg-cap').textContent = base + extra;
+  }
 
   E.run.addEventListener('click', function () { runMatch(); });
   $('export').addEventListener('click', exportXlsx);
@@ -680,4 +712,5 @@
   });
 
   refreshStatus();
+  updateSegCap();
 })();

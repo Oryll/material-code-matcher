@@ -206,6 +206,8 @@ a{color:inherit}
 .opt__text em{font-style:normal;font-size:11.5px;line-height:1.5;color:var(--fg-3)}
 .opt--row{align-items:center;padding:6px 0}
 .opt--row .opt__ui{margin-top:0}
+.opt--sort{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.opt--sort .opt__text b{font-size:13px}
 
 .seg{display:flex;gap:4px;margin:14px 0 0;padding:3px;background:rgba(6,12,10,.5);border:1px solid var(--line-soft);border-radius:9px}
 .seg label{
@@ -512,6 +514,12 @@ a{color:inherit}
           <label><input type="radio" name="outmode" value="miss"><span>未命中行</span></label>
         </div>
         <p class="seg-cap" id="seg-cap">只有料号对得上的行会写进结果表。</p>
+
+        <label class="opt opt--row opt--sort">
+          <input type="checkbox" id="opt-sort" checked>
+          <span class="opt__ui" aria-hidden="true"></span>
+          <span class="opt__text"><b>按清单顺序排列</b><em>明细表的行跟着 txt 的先后走</em></span>
+        </label>
 
         <div class="console__foot">
           <button class="cta" id="run" disabled type="button">
@@ -926,6 +934,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     var table = input.table;
     var opts = input.opts || {};
     var outMode = input.outMode || 'hit';
+    var sortByList = !!input.sortByList;
 
     var list = listStats(codes, opts);
     var hitSet = Object.create(null);
@@ -933,15 +942,39 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     var rows = [];
     var hitRows = 0, warnRows = 0;
 
+    /* 清单里每个料号第一次出现的位置，用来给结果排序 */
+    var order = null;
+    if (sortByList) {
+      order = Object.create(null);
+      var n = 0;
+      for (var q = 0; q < list.keys.length; q++) {
+        var kq = list.keys[q];
+        if (!kq || order[kq] !== undefined) continue;
+        order[kq] = n++;
+      }
+    }
+
     for (var i = 0; i < table.rows.length; i++) {
       var cells = table.rows[i];
       var key = normKey(cells[0], opts);
       var hit = !!(key && list.map[key]);
       if (hit) { hitRows++; hitSet[key] = 1; usedCount[key] = (usedCount[key] || 0) + 1; }
-      if (outMode === 'all') rows.push({ index: i, cells: cells, hit: hit });
-      else if (outMode === 'miss') { if (!hit) rows.push({ index: i, cells: cells, hit: hit }); }
-      else if (hit) rows.push({ index: i, cells: cells, hit: hit });
+      if (outMode === 'all') rows.push({ index: i, cells: cells, hit: hit, key: key });
+      else if (outMode === 'miss') { if (!hit) rows.push({ index: i, cells: cells, hit: hit, key: key }); }
+      else if (hit) rows.push({ index: i, cells: cells, hit: hit, key: key });
       if (!hit && cellText(cells[0]) === '') warnRows++;
+    }
+
+    /* 按清单顺序重排：清单里没有的（未命中行）排到最后，同类之间保持明细表原顺序。
+       用 index 当次序键，排序是稳定的，同一料号的多行不会被打乱。 */
+    if (order) {
+      rows = rows.map(function (r) {
+        var o = order[r.key];
+        return { r: r, o: o === undefined ? Infinity : o };
+      }).sort(function (a, b) {
+        if (a.o !== b.o) return a.o < b.o ? -1 : 1;
+        return a.r.index - b.r.index;
+      }).map(function (x) { return x.r; });
     }
 
     var hitCodes = [];
@@ -982,7 +1015,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       unusedCount: unused.length,
       unusedRaw: unusedRaw,
       emptyCodeRows: warnRows,
-      outMode: outMode
+      outMode: outMode,
+      sortByList: !!sortByList
     };
   }
 
@@ -1154,6 +1188,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       ['忽略大小写', opts.ignoreCase ? '是' : '否'],
       ['忽略前导零', opts.ignoreZero ? '是' : '否'],
       ['忽略空格与分隔符', opts.ignoreSpace ? '是' : '否'],
+      ['行顺序', result.sortByList ? '按清单里料号出现的先后' : '按明细表原顺序'],
       ['输出范围', OUT_MODE_LABEL[result.outMode] || OUT_MODE_LABEL.hit]
     ];
     info.forEach(function (pair, i) {
@@ -1302,6 +1337,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     };
   }
 
+  /* 结果是否跟着 txt 清单的先后排序 */
+  function sortByList() {
+    return $('opt-sort').checked;
+  }
+
   function outMode() {
     var el = document.querySelector('input[name="outmode"]:checked');
     return el ? el.value : 'hit';
@@ -1315,6 +1355,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     hit: '只有料号对得上的行会写进结果表。',
     all: '每一行都会写进结果表，最后一列标注命中与否。',
     miss: '只列出料号对不上的行。日常核对差异用这个。'
+  };
+
+  /* 勾了「按清单顺序排列」时，各档的补充说明 */
+  var SORT_CAP = {
+    hit: '，行的先后跟着 txt 清单里料号出现的顺序走。',
+    all: '，命中的行按清单顺序排在前面、没命中的排在后面。',
+    miss: '。未命中行本来就不在清单里，顺序仍是明细表原顺序。'
   };
 
   /* ---------------- 文件读取 ---------------- */
@@ -1531,7 +1578,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             codes: state.list.codes,
             table: state.table.parsed,
             opts: readOpts(),
-            outMode: outMode()
+            outMode: outMode(),
+            sortByList: sortByList()
           });
           res.elapsed = Math.round(performance.now() - t0);
           state.result = res;
@@ -1577,7 +1625,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     $('rhead').classList.toggle('is-end', headAt > 82);
     $('rpct').textContent = pctText + '%';
     $('rcap').textContent = '清单 ' + fmtInt(res.uniqueCodes) + ' 个料号里有 ' +
-      fmtInt(res.hitCodeCount) + ' 个在明细表里出现过 · 用时 ' + res.elapsed + ' ms';
+      fmtInt(res.hitCodeCount) + ' 个在明细表里出现过' +
+      (res.sortByList && res.outMode !== 'miss' ? ' · 按清单顺序排' : '') +
+      ' · 用时 ' + res.elapsed + ' ms';
 
     renderNotice(res);
     renderPreview(res);
@@ -1603,6 +1653,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         parts.push('<b>比对完成。</b>明细表 ' + fmtInt(res.scanned) + ' 行原样写进结果，其中 ' +
           fmtInt(res.hitRows) + ' 行的料号在清单里，另外 ' + fmtInt(res.scanned - res.hitRows) +
           ' 行标了「否」。最后一列就是命中标记。');
+      }
+      if (res.sortByList) {
+        parts.push('<ul><li>行序按清单来：命中的排在前面、跟着 txt 的先后，没命中的排在最后</li></ul>');
       }
       n.className = 'notice notice--ok';
       n.hidden = false;
@@ -1648,7 +1701,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var rest = res.scanned - res.hitRows;
       parts.push('<b>比对完成。</b>明细表 ' + fmtInt(res.scanned) + ' 行里有 ' + fmtInt(res.hitRows) +
         ' 行对上，另外 ' + fmtInt(rest) + ' 行没有命中，已经剔除。');
-      if (res.emptyCodeRows) parts.push('<ul><li>其中 ' + fmtInt(res.emptyCodeRows) + ' 行的第一列是空的</li></ul>');
+      if (res.sortByList) {
+        parts.push('<ul><li>行的先后跟着 txt 清单里料号出现的顺序走</li>' +
+          (res.emptyCodeRows ? '<li>其中 ' + fmtInt(res.emptyCodeRows) + ' 行的第一列是空的</li>' : '') + '</ul>');
+      } else if (res.emptyCodeRows) {
+        parts.push('<ul><li>其中 ' + fmtInt(res.emptyCodeRows) + ' 行的第一列是空的</li></ul>');
+      }
       n.className = 'notice notice--ok';
     }
     n.innerHTML = parts.join('');
@@ -1887,19 +1945,28 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     rebuildTable();
   });
 
-  ['opt-case', 'opt-zero', 'opt-space'].forEach(function (id) {
+  ['opt-case', 'opt-zero', 'opt-space', 'opt-sort'].forEach(function (id) {
     $(id).addEventListener('change', function () {
       if (state.list) renderList();
+      updateSegCap();
       refreshIfMatched();
     });
   });
 
   document.querySelectorAll('input[name="outmode"]').forEach(function (el) {
     el.addEventListener('change', function () {
-      $('seg-cap').textContent = SEG_CAP[outMode()] || SEG_CAP.hit;
+      updateSegCap();
       refreshIfMatched();
     });
   });
+
+  function updateSegCap() {
+    var m = outMode();
+    var base = SEG_CAP[m] || SEG_CAP.hit;
+    var extra = sortByList() ? (SORT_CAP[m] || '') : '';
+    if (extra && extra.charAt(0) === '，') base = base.replace(/。$/, '');
+    $('seg-cap').textContent = base + extra;
+  }
 
   E.run.addEventListener('click', function () { runMatch(); });
   $('export').addEventListener('click', exportXlsx);
@@ -1916,6 +1983,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   });
 
   refreshStatus();
+  updateSegCap();
 })();
 
 </script>
